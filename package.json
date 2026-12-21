@@ -1,0 +1,37 @@
+{
+  "name": "@lumine2024/uestc-ts",
+  "version": "0.1.0",
+  "description": "在 Electron 主进程查询电子科技大学个人课表、排考和成绩的 TypeScript SDK",
+  "author": "Lumine2024",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lumine2024/UESTC.ts.git"
+  },
+  "homepage": "https://github.com/Lumine2024/UESTC.ts#readme",
+  "bugs": "https://github.com/Lumine2024/UESTC.ts/issues",
+  "license": "LicenseRef-MITNC-1.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "npm run build",
+    "start": "npm run build && node start.cjs"
+  },
+  "peerDependencies": {
+    "electron": ">=39"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "electron": "^45.8.2",
+    "prettier": "^3.5.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
