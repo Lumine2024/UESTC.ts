@@ -22,7 +22,7 @@ npm start -- 2026-2027-2 --plan --elect
 在宿主项目目录中从 GitHub 安装，npm 会通过 `prepare` 编译 TypeScript。
 
 ~~~sh
-npm install "git+https://github.com/Lumine2024/UESTC.ts.git#v0.1.0"
+npm install "git+https://github.com/Lumine2024/UESTC.ts.git#v0.1.1"
 ~~~
 
 宿主必须能在 Electron 主进程访问 `BrowserWindow` 和 `session`。纯 Node worker 或渲染进程应通过宿主提供的 IPC 调用下列只读函数。请在宿主打包器中将 `electron` 和 `@lumine2024/uestc-ts` 设为外部模块，保留 SDK 内自包含的浏览器函数。

@@ -1,6 +1,6 @@
 {
   "name": "@lumine2024/uestc-ts",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在 Electron 主进程查询电子科技大学个人课表、排考、成绩、选课平台和计划完成情况的 TypeScript SDK",
   "author": "Lumine2024",
   "repository": {
