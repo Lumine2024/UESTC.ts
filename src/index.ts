@@ -3,14 +3,35 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
-import { calendar, submit, readPage, extract, type Kind } from "./page";
+import {
+  calendar,
+  submit,
+  readPage,
+  extract,
+  readElectIndex,
+  readElection,
+  readPlan,
+  type Kind,
+} from "./page";
 
 const eams = "https://eams.uestc.edu.cn/eams/";
 const paths = {
   courses: "courseTableForStd.action",
   exams: "stdExamTable.action",
   grades: "teach/grade/course/person.action",
+  plan: "myPlanCompl.action",
+  elect: "stdElectCourse.action",
 };
+export type {
+  ElectionGroup,
+  ElectionLesson,
+  ElectionPage,
+  ElectionPlatform,
+  ElectionSeat,
+  PlanCompletion,
+  PlanCourse,
+  PlanGroup,
+} from "./page";
 export type Options = {
   envFile?: string;
   partition?: string;
@@ -112,9 +133,9 @@ export class UESTC {
     this.#win = win;
     return win;
   }
-  async #go(win: BrowserWindow, url: string) {
+  async #go(win: BrowserWindow, url: string, referrer?: string) {
     try {
-      await win.loadURL(url);
+      await win.loadURL(url, referrer ? { httpReferrer: referrer } : undefined);
     } catch (error) {
       if (
         win.isDestroyed() ||
@@ -139,6 +160,27 @@ export class UESTC {
     });
   }
   async #login(credentials?: Credentials) {
+    // A live EAMS window already carries the authenticated session. Reusing it
+    // avoids a fresh sign-in on every operation (the school rate-limits those).
+    const existing = this.#win;
+    if (
+      existing &&
+      !existing.isDestroyed() &&
+      existing.webContents.getURL().startsWith(eams) &&
+      !existing.webContents.isLoadingMainFrame() &&
+      (await this.#eval(existing, () => {
+        return (
+          location.origin === "https://eams.uestc.edu.cn" &&
+          document.readyState !== "loading" &&
+          Boolean(
+            document.querySelector(
+              ".toolbar-title,#chartView,.infoTable,#electGroupResultsTable,#electIndexNotice0,#electableLessonList,#courseTable",
+            ),
+          )
+        );
+      }).catch(() => false))
+    )
+      return existing;
     const w = await this.#browser();
     await this.#go(w, eams);
     await delay(3000);
@@ -226,6 +268,11 @@ export class UESTC {
           w.hide();
           return w;
         }
+        const notice = await this.#eval(w, () =>
+          document.body.innerText.trim(),
+        ).catch(() => "");
+        if (/登录频繁|频繁登录|将被冻结/.test(notice))
+          throw Error(notice.slice(0, 500) || "账号登录频繁");
       }
       if (
         url.origin === "https://eams.uestc.edu.cn" &&
@@ -264,6 +311,17 @@ export class UESTC {
         return win;
     }
     throw Error("未读取到教务学期控件");
+  }
+  async #open(action: string) {
+    const win = await this.#browser();
+    if (!win.webContents.getURL().startsWith(eams)) await this.#login();
+    if (win.webContents.getURL() !== eams + action)
+      await this.#go(win, eams + action);
+    if (win.webContents.getURL().startsWith("https://idas.uestc.edu.cn/")) {
+      await this.#login();
+      await this.#go(win, eams + action);
+    }
+    return win;
   }
   getCurrentSemester() {
     return this.#queue(async () => {
@@ -345,6 +403,82 @@ export class UESTC {
   getGrades(semester?: string) {
     return this.#queue(() => this.#query("grades", semester));
   }
+  async #platforms(w: BrowserWindow) {
+    for (let i = 0; i < 20; i++) {
+      await delay(350);
+      if (w.isDestroyed()) throw Error("窗口已关闭");
+      const data = await this.#eval(w, readElectIndex).catch(() => null);
+      if (data) return data.profiles;
+    }
+    throw Error("未读取到选课平台");
+  }
+  async #election<T extends { id: number }>(w: BrowserWindow, platform: T) {
+    const target =
+      eams +
+      "stdElectCourse!defaultPage.action?electionProfile.id=" +
+      platform.id;
+    if (w.webContents.getURL() !== target)
+      await this.#go(w, target, eams + paths.elect);
+    if (w.webContents.getURL().startsWith("https://idas.uestc.edu.cn/")) {
+      await this.#login();
+      await this.#go(w, target, eams + paths.elect);
+    }
+    for (let i = 0; i < 25; i++) {
+      await delay(400);
+      if (w.isDestroyed()) throw Error("窗口已关闭");
+      const data = await this.#eval(w, readElection).catch(() => null);
+      if (data) return { platform, ...data };
+      if (
+        i === 4 &&
+        (await this.#eval(w, () =>
+          document.body.innerText.includes("非规定时间进行的选课"),
+        ).catch(() => false))
+      )
+        throw Error("当前不在该选课平台的开放时间");
+    }
+    throw Error("未读取到选课界面");
+  }
+  getElectionPlatforms() {
+    return this.#queue(async () =>
+      this.#platforms(await this.#open(paths.elect)),
+    );
+  }
+  getElection(profileId: number) {
+    return this.#queue(async () => {
+      if (!Number.isInteger(profileId)) throw Error("选课平台编号无效");
+      const w = await this.#open(paths.elect);
+      const platform = (await this.#platforms(w)).find(
+        (item) => item.id === profileId,
+      );
+      if (!platform || !platform.href)
+        throw Error("选课平台不存在或当前不可进入");
+      return this.#election(w, platform);
+    });
+  }
+  getElections() {
+    return this.#queue(async () => {
+      const w = await this.#open(paths.elect);
+      const platforms = await this.#platforms(w);
+      const result = [];
+      for (const platform of platforms) {
+        if (!platform.href) continue;
+        result.push(await this.#election(w, platform));
+      }
+      return result;
+    });
+  }
+  getPlanCompletion() {
+    return this.#queue(async () => {
+      const w = await this.#open(paths.plan);
+      for (let i = 0; i < 20; i++) {
+        await delay(350);
+        if (w.isDestroyed()) throw Error("窗口已关闭");
+        const data = await this.#eval(w, readPlan).catch(() => null);
+        if (data) return data;
+      }
+      throw Error("未读取到计划完成情况");
+    });
+  }
 }
 
 /** Only expose read-only operations, never the browser, password or session. */
@@ -358,5 +492,10 @@ export function createTools(sdk: UESTC) {
       sdk.getExams(semester),
     getGrades: ({ semester }: { semester?: string } = {}) =>
       sdk.getGrades(semester),
+    getElectionPlatforms: () => sdk.getElectionPlatforms(),
+    getElection: ({ profileId }: { profileId: number }) =>
+      sdk.getElection(profileId),
+    getElections: () => sdk.getElections(),
+    getPlanCompletion: () => sdk.getPlanCompletion(),
   };
 }

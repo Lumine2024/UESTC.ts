@@ -12,7 +12,8 @@ async function main() {
   try {
     const args = process.argv.slice(2);
     const term = args.find((x) => /^\d{4}-\d{4}-\d+$/.test(x));
-    if (args.some((x) => x !== "--details" && x !== term))
+    const flags = ["--details", "--plan", "--elect"];
+    if (args.some((x) => x !== term && !flags.includes(x)))
       throw Error("请输入 YYYY-YYYY-N 格式的学期");
     await sdk.login();
     console.log("教务系统登录成功");
@@ -30,6 +31,57 @@ async function main() {
         }
       } catch (err) {
         console.error(method, err instanceof Error ? err.message : "查询失败");
+        process.exitCode = 1;
+      }
+    }
+    if (args.includes("--plan")) {
+      try {
+        const plan = await sdk.getPlanCompletion();
+        console.log(
+          "计划完成情况",
+          plan.summary.requiredCredits,
+          "/",
+          plan.summary.earnedCredits,
+          "GPA",
+          plan.summary.gpa,
+          plan.summary.auditResult,
+        );
+        console.log(
+          "计划子项",
+          plan.groups.length,
+          "课程",
+          plan.courses.length,
+        );
+        if (args.includes("--details")) console.table(plan.groups);
+      } catch (err) {
+        console.error(
+          "getPlanCompletion",
+          err instanceof Error ? err.message : "查询失败",
+        );
+        process.exitCode = 1;
+      }
+    }
+    if (args.includes("--elect")) {
+      try {
+        const elections = await sdk.getElections();
+        for (const data of elections) {
+          console.log(
+            "选课平台",
+            data.platform.platform,
+            data.platform.title,
+            "已选",
+            data.selectedIds.length,
+            "可选",
+            data.lessons.length,
+          );
+          if (args.includes("--details"))
+            console.table(data.lessons.filter((lesson) => lesson.elected));
+        }
+      } catch (err) {
+        console.error(
+          "getElections",
+          err instanceof Error ? err.message : "查询失败",
+        );
         process.exitCode = 1;
       }
     }
